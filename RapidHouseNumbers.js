@@ -4,7 +4,7 @@
 // @name          WME Rapid House Numbers
 // @description   A House Number script with its controls in the House Number mini-editor.  It injects the next value in a sequence into each new HN. All house number formats are supported.
 // @namespace     https://github.com/WazeDev
-// @version       3.5.0
+// @version       3.5.1
 // @include       /^https:\/\/(www|beta)\.waze\.com\/(?!user\/)(.{2,6}\/)?editor\/?.*$/
 // @copyright     2017-2024, kjg53
 // @author        kjg53, WazeDev (2023-?), SaiCode (2024-?)
@@ -62,6 +62,7 @@ const DEBUG = false;
     { version: "3.3.1", message: "Fix field with of increment fields (was to small)." },
     { version: "3.4.0", message: "Added the ability to jump to the next house number block." },
     { version: "3.5.0", message: "Migrated the remaining legacy W usage to the WME SDK" },
+    { version: "3.5.1", message: "Remove OL 2 DOM lookups, so RHN works with OpenLayers 10" },
   ];
 
   const KEYBOARD = {
@@ -627,33 +628,32 @@ const DEBUG = false;
         return;
       }
 
-      // Find OpenLayers container
-      const container = document.querySelector("[id$='_OpenLayers_Container']");
+      // Map viewport from the WME SDK, so this doesn't depend on the map library's DOM
+      const container = mapViewport;
       if (!container) {
-        console.warn("OpenLayers container not found");
+        console.warn(`${scriptName}: map viewport not found`);
         return;
       }
 
-      // Listen for changes in the OpenLayers container
-      houseNumbersObserver = new MutationObserver(mutations => {
-        mutations.forEach(() => {
-          // Look for house numbers layer
-          const hnLayers = document.querySelectorAll(".olLayerDiv.house-numbers-layer .house-number");
-          if (!hnLayers.length) return;
+      // Listen for changes in the map viewport. One check per batch is enough: once the
+      // active input has been filled, further checks in the same batch would skip it anyway.
+      houseNumbersObserver = new MutationObserver(() => {
+        // Look for house numbers layer
+        const hnLayers = container.querySelectorAll(".house-numbers-layer .house-number");
+        if (!hnLayers.length) return;
 
-          // Find active house number input
-          const input = $(".house-numbers-layer .house-number .content.active:not(\".new\") input.number");
-          if (input.length && input.val() === "") {
-            const injectResult = injectHouseNumber(input);
-            if (injectResult) {
-              // Move focus from input field to WazeMap
-              $("div#WazeMap").focus();
-            }
+        // Find active house number input
+        const input = $(container).find(".house-numbers-layer .house-number .content.active:not(\".new\") input.number");
+        if (input.length && input.val() === "") {
+          const injectResult = injectHouseNumber(input);
+          if (injectResult) {
+            // Move focus from input field to WazeMap
+            $("div#WazeMap").focus();
           }
-        });
+        }
       });
 
-      // Observe the OpenLayers container for all changes
+      // Observe the map viewport for all changes
       houseNumbersObserver.observe(container, {
         childList: true,
         subtree: true,
