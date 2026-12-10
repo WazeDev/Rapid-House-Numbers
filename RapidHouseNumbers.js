@@ -4,7 +4,7 @@
 // @name          WME Rapid House Numbers
 // @description   A House Number script with its controls in the House Number mini-editor.  It injects the next value in a sequence into each new HN. All house number formats are supported.
 // @namespace     https://github.com/WazeDev
-// @version       3.5.1
+// @version       3.5.2
 // @include       /^https:\/\/(www|beta)\.waze\.com\/(?!user\/)(.{2,6}\/)?editor\/?.*$/
 // @copyright     2017-2024, kjg53
 // @author        kjg53, WazeDev (2023-?), SaiCode (2024-?)
@@ -63,6 +63,7 @@ const DEBUG = false;
     { version: "3.4.0", message: "Added the ability to jump to the next house number block." },
     { version: "3.5.0", message: "Migrated the remaining legacy W usage to the WME SDK" },
     { version: "3.5.1", message: "Remove OL 2 DOM lookups, so RHN works with OpenLayers 10" },
+    { version: "3.5.2", message: "RHN controls now also appear for a segment opened via permalink." },
   ];
 
   const KEYBOARD = {
@@ -267,6 +268,8 @@ const DEBUG = false;
       eventName: "wme-selection-changed",
       eventHandler: handleSelectionChanges,
     });
+    // A segment opened via permalink is selected before we subscribe, so handle the current selection once.
+    handleSelectionChanges();
     // Maybe add RHN control also if address changed
     wmeSDK.Events.on({
       eventName: "wme-after-edit",
