@@ -4,7 +4,7 @@
 // @name          WME Rapid House Numbers
 // @description   A House Number script with its controls in the House Number mini-editor.  It injects the next value in a sequence into each new HN. All house number formats are supported.
 // @namespace     https://github.com/WazeDev
-// @version       3.5.2
+// @version       3.5.3
 // @include       /^https:\/\/(www|beta)\.waze\.com\/(?!user\/)(.{2,6}\/)?editor\/?.*$/
 // @copyright     2017-2024, kjg53
 // @author        kjg53, WazeDev (2023-?), SaiCode (2024-?)
@@ -64,6 +64,7 @@ const DEBUG = false;
     { version: "3.5.0", message: "Migrated the remaining legacy W usage to the WME SDK" },
     { version: "3.5.1", message: "Remove OL 2 DOM lookups, so RHN works with OpenLayers 10" },
     { version: "3.5.2", message: "RHN controls now also appear for a segment opened via permalink." },
+    { version: "3.5.3", message: "Fix map key accelerators and Next house number initialization when the segment panel is still opening." },
   ];
 
   const KEYBOARD = {
