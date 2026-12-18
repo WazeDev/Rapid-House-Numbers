@@ -23,7 +23,7 @@ async function bootEditorWithRHN(page, { initialConfig = null, selectSegment = t
   }
 }
 
-test.describe("WME Rapid House Numbers (Live Übungsmodus E2E)", () => {
+test.describe("WME Rapid House Numbers (Live Practice Mode E2E)", () => {
   test("1. Live WME SDK capability probe (async mode, events, SpecialKeys, shortcuts)", async ({ page }) => {
     await installUserscriptShims(page);
     await enterPracticeModeAndWaitReady(page);

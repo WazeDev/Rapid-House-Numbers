@@ -43,19 +43,28 @@ export function readScriptMetadata() {
   return { name, version };
 }
 
-// Berlin residential area (unlocked rank-0/1 streets for Übungsmodus testing)
-export const PRACTICE_WME_URL =
-  "https://www.waze.com/de/editor/?env=row&lon=13.4285&lat=52.5170&zoomLevel=18";
+// Dense unlocked residential streets per WME server shard for Practice Mode testing
+export const PRACTICE_COORDS = {
+  row: { lon: 13.4285, lat: 52.5170, zoomLevel: 18 },   // Berlin, Germany
+  usa: { lon: -97.7312, lat: 30.3052, zoomLevel: 18 }, // Austin, TX (Hyde Park)
+  il: { lon: 34.7818, lat: 32.0853, zoomLevel: 18 },   // Tel Aviv, Israel
+};
+
+export const PRACTICE_WME_URL = "https://www.waze.com/en/editor/";
 
 export function getTargetWmeUrl() {
+  const envParam = process.env.WAZE_PRACTICE_ENV ? `env=${encodeURIComponent(process.env.WAZE_PRACTICE_ENV)}` : "";
   if (process.env.WAZE_TEST_LON && process.env.WAZE_TEST_LAT) {
-    return `https://www.waze.com/de/editor/?env=row&lon=${process.env.WAZE_TEST_LON}&lat=${process.env.WAZE_TEST_LAT}&zoomLevel=18`;
+    const query = [envParam, `lon=${process.env.WAZE_TEST_LON}`, `lat=${process.env.WAZE_TEST_LAT}`, "zoomLevel=18"]
+      .filter(Boolean)
+      .join("&");
+    return `https://www.waze.com/en/editor/?${query}`;
   }
   if (hasWazeCredentials()) {
     // Let WME open at the logged-in user's own editable area
-    return "https://www.waze.com/de/editor/?env=row";
+    return envParam ? `https://www.waze.com/en/editor/?${envParam}` : PRACTICE_WME_URL;
   }
-  return PRACTICE_WME_URL;
+  return envParam ? `https://www.waze.com/en/editor/?${envParam}` : PRACTICE_WME_URL;
 }
 
 export const DEFAULT_WME_URL = getTargetWmeUrl();
@@ -124,11 +133,11 @@ export async function enterPracticeModeAndWaitReady(page, url = getTargetWmeUrl(
   if (hasWazeCredentials()) {
     await loginAndWaitWmeReady(page);
   } else {
-    // Wait for either the "Versuche den Übungs-Modus" / "Practice Mode" link OR already-ready editor
+    // Wait for either the "Try Practice Mode" / "Practice Mode" link OR already-ready editor
     const practiceBtn = page.getByRole("link", {
-      name: /Versuche den Übungs-?Modus|Try Practice Mode|Practice Mode/i,
+      name: /Try Practice Mode|Practice Mode|Versuche den Übungs-?Modus/i,
     }).or(
-      page.getByRole("button", { name: /Versuche den Übungs-?Modus|Try Practice Mode|Practice Mode/i }),
+      page.getByRole("button", { name: /Try Practice Mode|Practice Mode|Versuche den Übungs-?Modus/i }),
     ).first();
 
     const alreadyReadyPromise = page.waitForFunction(
@@ -156,29 +165,90 @@ export async function enterPracticeModeAndWaitReady(page, url = getTargetWmeUrl(
       { timeout: 45_000 },
     );
 
-    // Wait for map segments to load after entering Practice Mode (wme-ready does not fire when unauthenticated)
-    await page.evaluate(async () => {
-      await window.SDK_INITIALIZED;
-      const probe = window.getWmeSdk({
-        scriptId: "rhn_e2e_waiter",
-        scriptName: "RHN E2E Waiter",
-      });
+    const hasExplicitCoords = Boolean(
+      (process.env.WAZE_TEST_LON && process.env.WAZE_TEST_LAT)
+      || /[?&](lon|lat)=/i.test(url),
+    );
+    const envOverride = process.env.WAZE_PRACTICE_ENV || "";
 
-      const start = Date.now();
-      while (Date.now() - start < 20_000) {
-        if (probe.DataModel.Segments.getAll().length > 0) break;
-        await new Promise(r => setTimeout(r, 250));
+    const centerAndWaitForSegments = async (waitMs) => {
+      return page.evaluate(async ({ coordsByEnv, skipRecenter, preferredEnv, timeoutMs }) => {
+        await window.SDK_INITIALIZED;
+        const probe = window.getWmeSdk({
+          scriptId: "rhn_e2e_waiter",
+          scriptName: "RHN E2E Waiter",
+        });
+
+        const detectShard = () => {
+          const regionCode = String(probe.Settings?.getRegionCode?.() || "").toLowerCase();
+          if (coordsByEnv[regionCode]) return regionCode;
+          const apiBase = String(window.W?.Config?.api_base || "").toLowerCase();
+          if (apiBase.includes("row-descartes")) return "row";
+          if (apiBase.includes("il-descartes")) return "il";
+          if (apiBase.includes("descartes")) return "usa";
+          const urlEnv = new URLSearchParams(window.location.search).get("env")?.toLowerCase();
+          if (urlEnv && coordsByEnv[urlEnv]) return urlEnv;
+          const override = preferredEnv.toLowerCase();
+          if (override && coordsByEnv[override]) return override;
+          return "row";
+        };
+
+        if (!skipRecenter) {
+          const shard = detectShard();
+          const target = coordsByEnv[shard] || coordsByEnv.row;
+          probe.Map.setMapCenter({ lonLat: { lon: target.lon, lat: target.lat } });
+          probe.Map.setZoomLevel({ zoomLevel: target.zoomLevel });
+        }
+
+        const start = Date.now();
+        while (Date.now() - start < timeoutMs) {
+          if (probe.DataModel.Segments.getAll().length > 0) return true;
+          await new Promise(r => setTimeout(r, 250));
+        }
+        return probe.DataModel.Segments.getAll().length > 0;
+      }, {
+        coordsByEnv: PRACTICE_COORDS,
+        skipRecenter: hasExplicitCoords,
+        preferredEnv: envOverride,
+        timeoutMs: waitMs,
+      });
+    };
+
+    // Wait for segments on the active shard; if a server-environment switch prompt appears, follow it
+    let loaded = await centerAndWaitForSegments(10_000);
+    if (!loaded) {
+      const switchServerBtn = page.getByRole("button", {
+        name: /Switch now|Jetzt wechseln/i,
+      }).or(
+        page.getByRole("link", { name: /Switch now|Jetzt wechseln/i }),
+      ).first();
+
+      if (await switchServerBtn.isVisible().catch(() => false)) {
+        await switchServerBtn.click();
+        await page.waitForFunction(
+          () => Boolean(window.SDK_INITIALIZED && window.getWmeSdk && window.$ && document.querySelector("#WazeMap")),
+          null,
+          { timeout: 45_000 },
+        );
+        // After switching server environment, re-enter Practice Mode if WME returned to splash
+        if (await practiceBtn.isVisible().catch(() => false)) {
+          await practiceBtn.click();
+          await page.waitForFunction(
+            () => Boolean(window.SDK_INITIALIZED && window.getWmeSdk && window.$ && document.querySelector("#WazeMap")),
+            null,
+            { timeout: 45_000 },
+          );
+        }
       }
-    });
+      await centerAndWaitForSegments(20_000);
+    }
   }
 
   // Dismiss any onboarding/tutorial overlay if present
   const dismissSelectors = [
     "wz-dialog .close-button",
     "button[aria-label='Close']",
-    "button:has-text('Überspringen')",
     "button:has-text('Skip')",
-    "button:has-text('Verstanden')",
     "button:has-text('Got it')",
   ];
   for (const sel of dismissSelectors) {
@@ -213,7 +283,7 @@ async function loginAndWaitWmeReady(page) {
     await userField.fill(process.env.WAZE_USERNAME);
     await passField.fill(process.env.WAZE_PASSWORD);
 
-    const signInBtn = frame.getByRole("button", { name: /Anmelden|Sign in|Log in/i }).first();
+    const signInBtn = frame.getByRole("button", { name: /Sign in|Log in|Anmelden/i }).first();
     await signInBtn.click();
 
     // Detect if a CAPTCHA / anti-bot challenge or 2FA blocks login (never bypass per guidelines)
@@ -262,7 +332,7 @@ async function loginAndWaitWmeReady(page) {
 }
 
 export async function injectRapidHouseNumbers(page) {
-  // Only bridge State.isReady() when running unauthenticated in Übungsmodus (where wme-logged-in never fires).
+  // Only bridge State.isReady() when running unauthenticated in Practice Mode (where wme-logged-in never fires).
   // When logged in via .env credentials, run 100% natively without any SDK wrapper!
   if (!hasWazeCredentials()) {
     await page.evaluate(() => {

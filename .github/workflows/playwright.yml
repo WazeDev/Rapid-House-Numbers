@@ -6,7 +6,7 @@ on:
 
 jobs:
   e2e:
-    name: Run Playwright E2E tests (WME Übungsmodus)
+    name: Run Playwright E2E tests (WME Practice Mode)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

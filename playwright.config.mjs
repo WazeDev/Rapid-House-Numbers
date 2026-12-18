@@ -34,11 +34,12 @@ export default defineConfig({
   },
   fullyParallel: false,
   workers: 1,
-  retries: process.env.CI ? 2 : 0,
+  retries: 0,
   reporter: process.env.CI
     ? [["github"], ["list"], ["html", { open: "never" }]]
     : [["list"]],
   use: {
+    locale: "en-US",
     viewport: { width: 1440, height: 900 },
     actionTimeout: 15_000,
     navigationTimeout: 45_000,

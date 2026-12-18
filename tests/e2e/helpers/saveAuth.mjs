@@ -47,14 +47,14 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 const page = await context.newPage();
 
 try {
-  await page.goto("https://www.waze.com/de/editor/?env=row", { waitUntil: "domcontentloaded" });
+  await page.goto("https://www.waze.com/en/editor/?env=row", { waitUntil: "domcontentloaded" });
 
   const authIframeSelector = "iframe:not([src*='recaptcha']):visible";
   await page.locator(authIframeSelector).first().waitFor({ state: "visible", timeout: 30_000 });
   const frame = page.frameLocator(authIframeSelector).first();
 
   // Dismiss cookie banner inside iframe if present
-  const cookieBtn = frame.getByRole("button", { name: /Verstanden|Got it|Accept/i }).first();
+  const cookieBtn = frame.getByRole("button", { name: /Got it|Accept|Verstanden/i }).first();
   if (await cookieBtn.isVisible().catch(() => false)) {
     await cookieBtn.click().catch(() => {});
   }
@@ -67,7 +67,7 @@ try {
   await passField.click();
   await passField.fill(process.env.WAZE_PASSWORD);
 
-  const signInBtn = frame.getByRole("button", { name: /Anmelden|Sign in|Log in/i }).first();
+  const signInBtn = frame.getByRole("button", { name: /Sign in|Log in|Anmelden/i }).first();
   await signInBtn.click();
 
   console.log("Browser window opened and credentials filled. Complete the reCAPTCHA + 2FA code (or scan the QR code) in the window — it will save .auth/waze.json and close automatically once logged in.");
