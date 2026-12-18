@@ -4,7 +4,7 @@
 // @name          WME Rapid House Numbers
 // @description   A House Number script with its controls in the House Number mini-editor.  It injects the next value in a sequence into each new HN. All house number formats are supported.
 // @namespace     https://github.com/WazeDev
-// @version       3.5.2
+// @version       3.5.3
 // @include       /^https:\/\/(www|beta)\.waze\.com\/(?!user\/)(.{2,6}\/)?editor\/?.*$/
 // @copyright     2017-2024, kjg53
 // @author        kjg53, WazeDev (2023-?), SaiCode (2024-?)
@@ -64,6 +64,7 @@ const DEBUG = false;
     { version: "3.5.0", message: "Migrated the remaining legacy W usage to the WME SDK" },
     { version: "3.5.1", message: "Remove OL 2 DOM lookups, so RHN works with OpenLayers 10" },
     { version: "3.5.2", message: "RHN controls now also appear for a segment opened via permalink." },
+    { version: "3.5.3", message: "Fix map key accelerators and Next house number initialization when the segment panel is still opening." },
   ];
 
   const KEYBOARD = {
@@ -664,19 +665,19 @@ const DEBUG = false;
       });
 
       // Register rapidAccelerator on keydown event in map.  Use rapidHN namespace to selectively remove later.
-      const map = mapViewport;
+      const map = document.querySelector("div#WazeMap") || mapViewport;
       $(map).on("keydown.rapidHN", rapidAccelerator);
       const eventList = $._data(map, "events");
       eventList.keydown.unshift(eventList.keydown.pop());
     });
 
     if (config.value) {
-      $("input.rapidHN.next")
-        .filter(":visible")
-        .focus()
-        .val(config.value)
-        .blur()
-        .trigger("change");
+      const $next = addHouseNumberNode.find("input.rapidHN.next");
+      $next.val(config.value);
+      if ($next.is(":visible")) {
+        $next.focus().blur();
+      }
+      $next.trigger("change");
     }
   }
 
@@ -685,7 +686,7 @@ const DEBUG = false;
       houseNumbersObserver.disconnect();
       houseNumbersObserver = undefined;
 
-      $(mapViewport).off("keydown.rapidHN");
+      $(document.querySelector("div#WazeMap") || mapViewport).off("keydown.rapidHN");
     }
   }
 
@@ -714,8 +715,10 @@ const DEBUG = false;
     const increment = oneTimeIncrement ?? config.increment;
     oneTimeIncrement = undefined;
 
-    const nextElement = $("input.rapidHN.next").filter(":visible");
-    const next = nextElement.val();
+    const $visibleNext = $("input.rapidHN.next").filter(":visible");
+    const nextElement = $visibleNext.length ? $visibleNext : $("input.rapidHN.next");
+    const next = currentBaseValue();
+    if (next === undefined || next === null || next === "") return false;
 
     // Inject HN into WME
     setNativeValue(newHouseNumber[0], next);
@@ -766,7 +769,8 @@ const DEBUG = false;
 
   // The current base value from the Next house number field, falling back to the stored / default one.
   function currentBaseValue() {
-    const $next = $("input.rapidHN.next").filter(":visible");
+    const $visible = $("input.rapidHN.next").filter(":visible");
+    const $next = $visible.length ? $visible : $("input.rapidHN.next");
     const live = $next.length ? $next.val() : "";
 
     return (live === undefined || live === null || live === "") ? config.value : live;
@@ -774,7 +778,8 @@ const DEBUG = false;
 
   // The block size from the Block field, falling back to the stored / default one.
   function getBlockSize() {
-    const $field = $("input.rapidHN.blockSize").filter(":visible");
+    const $visible = $("input.rapidHN.blockSize").filter(":visible");
+    const $field = $visible.length ? $visible : $("input.rapidHN.blockSize");
     const raw = $field.length ? $field.val() : config.blockSize;
     const size = parseInt(raw, 10);
 
