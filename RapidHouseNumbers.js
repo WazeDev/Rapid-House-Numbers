@@ -671,12 +671,12 @@ const DEBUG = false;
     });
 
     if (config.value) {
-      $("input.rapidHN.next")
-        .filter(":visible")
-        .focus()
-        .val(config.value)
-        .blur()
-        .trigger("change");
+      const $next = addHouseNumberNode.find("input.rapidHN.next");
+      $next.val(config.value);
+      if ($next.is(":visible")) {
+        $next.focus().blur();
+      }
+      $next.trigger("change");
     }
   }
 
@@ -714,7 +714,8 @@ const DEBUG = false;
     const increment = oneTimeIncrement ?? config.increment;
     oneTimeIncrement = undefined;
 
-    const nextElement = $("input.rapidHN.next").filter(":visible");
+    const $visibleNext = $("input.rapidHN.next").filter(":visible");
+    const nextElement = $visibleNext.length ? $visibleNext : $("input.rapidHN.next");
     const next = currentBaseValue();
     if (next === undefined || next === null || next === "") return false;
 
@@ -767,7 +768,8 @@ const DEBUG = false;
 
   // The current base value from the Next house number field, falling back to the stored / default one.
   function currentBaseValue() {
-    const $next = $("input.rapidHN.next").filter(":visible");
+    const $visible = $("input.rapidHN.next").filter(":visible");
+    const $next = $visible.length ? $visible : $("input.rapidHN.next");
     const live = $next.length ? $next.val() : "";
 
     return (live === undefined || live === null || live === "") ? config.value : live;
@@ -775,7 +777,8 @@ const DEBUG = false;
 
   // The block size from the Block field, falling back to the stored / default one.
   function getBlockSize() {
-    const $field = $("input.rapidHN.blockSize").filter(":visible");
+    const $visible = $("input.rapidHN.blockSize").filter(":visible");
+    const $field = $visible.length ? $visible : $("input.rapidHN.blockSize");
     const raw = $field.length ? $field.val() : config.blockSize;
     const size = parseInt(raw, 10);
 

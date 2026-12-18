@@ -128,7 +128,9 @@ export async function installUserscriptShims(page, { initialConfig = null } = {}
 }
 
 export async function enterPracticeModeAndWaitReady(page, url = getTargetWmeUrl()) {
-  await page.goto(url, { waitUntil: "domcontentloaded" });
+  if (url !== null) {
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+  }
 
   if (hasWazeCredentials()) {
     await loginAndWaitWmeReady(page);
@@ -167,7 +169,7 @@ export async function enterPracticeModeAndWaitReady(page, url = getTargetWmeUrl(
 
     const hasExplicitCoords = Boolean(
       (process.env.WAZE_TEST_LON && process.env.WAZE_TEST_LAT)
-      || /[?&](lon|lat)=/i.test(url),
+      || (url && /[?&](lon|lat)=/i.test(url)),
     );
     const envOverride = process.env.WAZE_PRACTICE_ENV || "";
 
@@ -203,6 +205,10 @@ export async function enterPracticeModeAndWaitReady(page, url = getTargetWmeUrl(
         const start = Date.now();
         while (Date.now() - start < timeoutMs) {
           if (probe.DataModel.Segments.getAll().length > 0) return true;
+          const hasSwitchBanner = [...document.querySelectorAll("button, a, wz-button")].some(
+            el => /Switch now|Jetzt wechseln/i.test(el.textContent || ""),
+          );
+          if (hasSwitchBanner) return false;
           await new Promise(r => setTimeout(r, 250));
         }
         return probe.DataModel.Segments.getAll().length > 0;
@@ -217,11 +223,9 @@ export async function enterPracticeModeAndWaitReady(page, url = getTargetWmeUrl(
     // Wait for segments on the active shard; if a server-environment switch prompt appears, follow it
     let loaded = await centerAndWaitForSegments(10_000);
     if (!loaded) {
-      const switchServerBtn = page.getByRole("button", {
-        name: /Switch now|Jetzt wechseln/i,
-      }).or(
-        page.getByRole("link", { name: /Switch now|Jetzt wechseln/i }),
-      ).first();
+      const switchServerBtn = page.locator("button, a, wz-button")
+        .filter({ hasText: /Switch now|Jetzt wechseln/i })
+        .first();
 
       if (await switchServerBtn.isVisible().catch(() => false)) {
         await switchServerBtn.click();
@@ -230,15 +234,15 @@ export async function enterPracticeModeAndWaitReady(page, url = getTargetWmeUrl(
           null,
           { timeout: 45_000 },
         );
-        // After switching server environment, re-enter Practice Mode if WME returned to splash
-        if (await practiceBtn.isVisible().catch(() => false)) {
-          await practiceBtn.click();
-          await page.waitForFunction(
-            () => Boolean(window.SDK_INITIALIZED && window.getWmeSdk && window.$ && document.querySelector("#WazeMap")),
-            null,
-            { timeout: 45_000 },
-          );
-        }
+      }
+      // After switching server environment (manual or automatic reload), re-enter Practice Mode if WME returned to splash
+      if (await practiceBtn.isVisible().catch(() => false)) {
+        await practiceBtn.click();
+        await page.waitForFunction(
+          () => Boolean(window.SDK_INITIALIZED && window.getWmeSdk && window.$ && document.querySelector("#WazeMap")),
+          null,
+          { timeout: 45_000 },
+        );
       }
       await centerAndWaitForSegments(20_000);
     }
@@ -401,22 +405,48 @@ export async function pickCandidateSegmentIds(page, preferredId = 88313992) {
       && Array.isArray(s.geometry?.coordinates)
       && s.geometry.coordinates.length >= 2;
 
-    // Prefer single-segment streets so WME does not expand 1 -> N segments on clicking Add HN
-    for (const s of segs) {
-      if (isStreetEditable(s) && streetCounts.get(s.primaryStreetId) === 1) {
-        candidates.push(Number(s.id));
+    const approxMeters = coords => {
+      if (!Array.isArray(coords) || coords.length < 2) return 0;
+      const cosLat = Math.cos((coords[0][1] * Math.PI) / 180);
+      let total = 0;
+      for (let i = 1; i < coords.length; i++) {
+        const dx = (coords[i][0] - coords[i - 1][0]) * 111_320 * cosLat;
+        const dy = (coords[i][1] - coords[i - 1][1]) * 110_540;
+        total += Math.hypot(dx, dy);
+      }
+      return total;
+    };
+
+    const editable = segs
+      .filter(isStreetEditable)
+      .map(s => ({ s, len: approxMeters(s.geometry.coordinates) }))
+      .sort((a, b) => b.len - a.len);
+
+    // Prefer longer editable segments (avoiding short intersection stubs), single-segment streets first
+    const pushCandidate = id => {
+      const numId = Number(id);
+      if (!candidates.includes(numId)) candidates.push(numId);
+    };
+
+    for (const { s, len } of editable) {
+      if (len >= 60 && streetCounts.get(s.primaryStreetId) === 1) {
+        pushCandidate(s.id);
       }
     }
 
-    const preferred = segs.find(s => Number(s.id) === prefId && s.primaryStreetId);
-    if (preferred && !candidates.includes(Number(preferred.id))) {
-      candidates.push(Number(preferred.id));
+    for (const { s, len } of editable) {
+      if (len >= 60) {
+        pushCandidate(s.id);
+      }
     }
 
-    for (const s of segs) {
-      if (isStreetEditable(s) && !candidates.includes(Number(s.id))) {
-        candidates.push(Number(s.id));
-      }
+    const preferred = editable.find(({ s, len }) => Number(s.id) === prefId && len >= 40);
+    if (preferred) {
+      pushCandidate(preferred.s.id);
+    }
+
+    for (const { s } of editable) {
+      pushCandidate(s.id);
     }
 
     if (!candidates.length) {
@@ -459,7 +489,32 @@ export async function ensureSegmentSelected(page, preferredId = 88313992) {
       const seg = sdk.DataModel.Segments.getById({ segmentId: id });
       if (seg?.geometry?.coordinates?.length) {
         const coords = seg.geometry.coordinates;
-        const mid = coords[Math.floor(coords.length / 2)];
+        let mid = coords[0];
+        if (coords.length >= 2) {
+          const cosLat = Math.cos((coords[0][1] * Math.PI) / 180);
+          const segLens = [];
+          let total = 0;
+          for (let i = 1; i < coords.length; i++) {
+            const dx = (coords[i][0] - coords[i - 1][0]) * 111_320 * cosLat;
+            const dy = (coords[i][1] - coords[i - 1][1]) * 110_540;
+            const d = Math.hypot(dx, dy);
+            segLens.push(d);
+            total += d;
+          }
+          const half = total / 2;
+          let acc = 0;
+          for (let i = 0; i < segLens.length; i++) {
+            if (acc + segLens[i] >= half && segLens[i] > 0) {
+              const t = (half - acc) / segLens[i];
+              mid = [
+                coords[i][0] + (coords[i + 1][0] - coords[i][0]) * t,
+                coords[i][1] + (coords[i + 1][1] - coords[i][1]) * t,
+              ];
+              break;
+            }
+            acc += segLens[i];
+          }
+        }
         sdk.Map.setMapCenter({ lonLat: { lon: mid[0], lat: mid[1] }, zoomLevel: 18 });
       }
       sdk.Editing.setSelection({ selection: { ids: [id], objectType: "segment" } });
@@ -488,7 +543,32 @@ export async function getMapClickPointNearSegment(page, segmentId = 88313992, of
     const seg = sdk.DataModel.Segments.getById({ segmentId: id });
     if (seg?.geometry?.coordinates?.length && sdk.Map?.getPixelFromLonLat) {
       const coords = seg.geometry.coordinates;
-      const mid = coords[Math.floor(coords.length / 2)];
+      let mid = coords[0];
+      if (coords.length >= 2) {
+        const cosLat = Math.cos((coords[0][1] * Math.PI) / 180);
+        const segLens = [];
+        let total = 0;
+        for (let i = 1; i < coords.length; i++) {
+          const dx = (coords[i][0] - coords[i - 1][0]) * 111_320 * cosLat;
+          const dy = (coords[i][1] - coords[i - 1][1]) * 110_540;
+          const d = Math.hypot(dx, dy);
+          segLens.push(d);
+          total += d;
+        }
+        const half = total / 2;
+        let acc = 0;
+        for (let i = 0; i < segLens.length; i++) {
+          if (acc + segLens[i] >= half && segLens[i] > 0) {
+            const t = (half - acc) / segLens[i];
+            mid = [
+              coords[i][0] + (coords[i + 1][0] - coords[i][0]) * t,
+              coords[i][1] + (coords[i + 1][1] - coords[i][1]) * t,
+            ];
+            break;
+          }
+          acc += segLens[i];
+        }
+      }
       const px = sdk.Map.getPixelFromLonLat({ lonLat: { lon: mid[0], lat: mid[1] } });
       if (px && Number.isFinite(px.x) && Number.isFinite(px.y)) {
         // getPixelFromLonLat returns viewport coordinates when px is within mapRect, or map-relative

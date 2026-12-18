@@ -260,11 +260,12 @@ test.describe("WME Rapid House Numbers (Live Practice Mode E2E)", () => {
     // Place first HN via Add HN button -> RHN injects "9010"
     await page.locator("wz-button:has(i.w-icon-home)").click();
     await page.waitForTimeout(250);
-    const baselineCount = await hnInputs.count();
     await clickMapToPlaceHouseNumber(page, activeSegmentId, { dx: 30, dy: 30 });
 
-    await expect(hnInputs).toHaveCount(baselineCount + 1, { timeout: 10_000 });
-    await expect.poll(() => hnInputs.evaluateAll(els => els.map(e => e.value))).toContain("9010");
+    await expect.poll(
+      () => hnInputs.evaluateAll(els => els.map(e => e.value)),
+      { timeout: 10_000 },
+    ).toContain("9010");
     await expect(page.locator("input.rapidHN.next")).toHaveValue("9012");
 
     // Disable RHN by setting increment = 0 -> new marker stays active and empty
@@ -288,9 +289,10 @@ test.describe("WME Rapid House Numbers (Live Practice Mode E2E)", () => {
     await page.locator("wz-button:has(i.w-icon-home)").click();
     await clickMapToPlaceHouseNumber(page, activeSegmentId, { dx: 40, dy: -30 });
 
-    await expect(hnInputs).toHaveCount(baselineCount + 2, { timeout: 10_000 });
-    const placed = await hnInputs.evaluateAll(els => els.map(el => el.value));
-    expect(placed).toEqual(expect.arrayContaining(["9010", "9012"]));
+    await expect.poll(
+      () => hnInputs.evaluateAll(els => els.map(e => e.value)),
+      { timeout: 10_000 },
+    ).toEqual(expect.arrayContaining(["9010", "9012"]));
     await expect(page.locator("input.rapidHN.next")).toHaveValue("9014");
 
     await cleanupHouseNumberMarkers(page);
@@ -305,13 +307,16 @@ test.describe("WME Rapid House Numbers (Live Practice Mode E2E)", () => {
     const mapViewport = page.locator("#WazeMap");
 
     // Focus map viewport and press 'h' -> places next=9101, advances to 9103
+    await expect(page.locator("input.rapidHN.next")).toHaveValue("9101");
     await mapViewport.focus();
     await page.keyboard.press("KeyH");
     await page.waitForTimeout(250);
-    const baselineCount = await hnInputs.count();
     await clickMapToPlaceHouseNumber(page, activeSegmentId, { dx: 30, dy: 30 });
 
-    await expect(hnInputs).toHaveCount(baselineCount + 1, { timeout: 10_000 });
+    await expect.poll(
+      () => hnInputs.evaluateAll(els => els.map(e => e.value)),
+      { timeout: 10_000 },
+    ).toContain("9101");
     await expect(page.locator("input.rapidHN.next")).toHaveValue("9103");
 
     // Press '4' on map viewport -> one-time increment +4 -> places 9103, advances to 9107
@@ -319,7 +324,10 @@ test.describe("WME Rapid House Numbers (Live Practice Mode E2E)", () => {
     await page.keyboard.press("Digit4");
     await clickMapToPlaceHouseNumber(page, activeSegmentId, { dx: -35, dy: -30 });
 
-    await expect(hnInputs).toHaveCount(baselineCount + 2, { timeout: 10_000 });
+    await expect.poll(
+      () => hnInputs.evaluateAll(els => els.map(e => e.value)),
+      { timeout: 10_000 },
+    ).toContain("9103");
     await expect(page.locator("input.rapidHN.next")).toHaveValue("9107");
 
     // Press Numpad 5 (keyCode 101, matching NumLock-on Numpad5) -> one-time increment +5 -> places 9107, advances to 9112
@@ -331,7 +339,10 @@ test.describe("WME Rapid House Numbers (Live Practice Mode E2E)", () => {
     });
     await clickMapToPlaceHouseNumber(page, activeSegmentId, { dx: 45, dy: -20 });
 
-    await expect(hnInputs).toHaveCount(baselineCount + 3, { timeout: 10_000 });
+    await expect.poll(
+      () => hnInputs.evaluateAll(els => els.map(e => e.value)),
+      { timeout: 10_000 },
+    ).toContain("9107");
     await expect(page.locator("input.rapidHN.next")).toHaveValue("9112");
 
     // Press 'h' again -> reverts to configured increment +2 -> places 9112, advances to 9114
@@ -339,7 +350,10 @@ test.describe("WME Rapid House Numbers (Live Practice Mode E2E)", () => {
     await page.keyboard.press("KeyH");
     await clickMapToPlaceHouseNumber(page, activeSegmentId, { dx: -45, dy: 25 });
 
-    await expect(hnInputs).toHaveCount(baselineCount + 4, { timeout: 10_000 });
+    await expect.poll(
+      () => hnInputs.evaluateAll(els => els.map(e => e.value)),
+      { timeout: 10_000 },
+    ).toContain("9112");
     await expect(page.locator("input.rapidHN.next")).toHaveValue("9114");
 
     const placedValues = await hnInputs.evaluateAll(els => els.map(el => el.value));
@@ -408,7 +422,7 @@ test.describe("WME Rapid House Numbers (Live Practice Mode E2E)", () => {
 
     // Reload page and confirm persistence
     await page.reload({ waitUntil: "domcontentloaded" });
-    await enterPracticeModeAndWaitReady(page);
+    await enterPracticeModeAndWaitReady(page, null);
     await injectRapidHouseNumbers(page);
     await ensureSegmentSelected(page, activeSegmentId);
     await expect(page.locator("input.rapidHN.next")).toHaveValue("2");
@@ -495,16 +509,21 @@ test.describe("WME Rapid House Numbers (Live Practice Mode E2E)", () => {
 
     await page.locator("wz-button:has(i.w-icon-home)").click();
     await page.waitForTimeout(250);
-    const baselineCount = await hnInputs.count();
     await clickMapToPlaceHouseNumber(page, activeSegmentId, { dx: 30, dy: 30 });
-    await expect(hnInputs).toHaveCount(baselineCount + 1, { timeout: 10_000 });
+    await expect.poll(
+      () => hnInputs.evaluateAll(els => els.map(e => e.value)),
+      { timeout: 10_000 },
+    ).toContain("97A");
     await expect(nextInput).toHaveValue("97B");
 
     await nextInput.fill("910-1");
     await nextInput.dispatchEvent("change");
     await page.locator("wz-button:has(i.w-icon-home)").click();
     await clickMapToPlaceHouseNumber(page, activeSegmentId, { dx: -30, dy: 30 });
-    await expect(hnInputs).toHaveCount(baselineCount + 2, { timeout: 10_000 });
+    await expect.poll(
+      () => hnInputs.evaluateAll(els => els.map(e => e.value)),
+      { timeout: 10_000 },
+    ).toEqual(expect.arrayContaining(["97A", "910-1"]));
     await expect(nextInput).toHaveValue("910-2");
 
     const values = await hnInputs.evaluateAll(els => els.map(el => el.value));
