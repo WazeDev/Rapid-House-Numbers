@@ -664,7 +664,7 @@ const DEBUG = false;
       });
 
       // Register rapidAccelerator on keydown event in map.  Use rapidHN namespace to selectively remove later.
-      const map = mapViewport;
+      const map = document.querySelector("div#WazeMap") || mapViewport;
       $(map).on("keydown.rapidHN", rapidAccelerator);
       const eventList = $._data(map, "events");
       eventList.keydown.unshift(eventList.keydown.pop());
@@ -685,7 +685,7 @@ const DEBUG = false;
       houseNumbersObserver.disconnect();
       houseNumbersObserver = undefined;
 
-      $(mapViewport).off("keydown.rapidHN");
+      $(document.querySelector("div#WazeMap") || mapViewport).off("keydown.rapidHN");
     }
   }
 
@@ -715,7 +715,8 @@ const DEBUG = false;
     oneTimeIncrement = undefined;
 
     const nextElement = $("input.rapidHN.next").filter(":visible");
-    const next = nextElement.val();
+    const next = currentBaseValue();
+    if (next === undefined || next === null || next === "") return false;
 
     // Inject HN into WME
     setNativeValue(newHouseNumber[0], next);

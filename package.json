@@ -1,0 +1,15 @@
+{
+  "name": "wme-rapid-house-numbers",
+  "version": "3.5.2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:auth": "WAZE_USE_SAVED_AUTH=1 playwright test",
+    "auth": "node tests/e2e/helpers/saveAuth.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1"
+  }
+}
