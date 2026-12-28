@@ -33,7 +33,7 @@ jobs:
 
       - name: Upload Playwright report & videos
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-e2e-artifacts
           path: |
